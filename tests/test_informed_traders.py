@@ -56,7 +56,7 @@ def test_width_in_vols_replaces_the_adaptive_widening():
 
 def test_informed_fills_gain_what_the_trader_knew():
     cfg = dc.replace(SimulationConfig(seed=11), implied_vol_of_vol=0.8,
-                     quoting=QuotingConfig(width_vols=0.1, min_half_spread=0.01),
+                     quoting=QuotingConfig(width_vols=0.1, min_half_spread=0.01, inventory_skew_coeff=0.0),
                      informed_traders=InformedTraderConfig(share=1.0, knows="vol"))
     r = MarketMakingSimulation(cfg).run()
     f = r.fills

@@ -169,8 +169,50 @@ def block(m: dict) -> str:
         f"2. {word[e['2']['holds']]}: it does not remove the cost of traders who know volatility (hedged markout "
         f"t = {e['2']['t']:.1f}, limit -2).",
         f"3. {word[e['3']['holds']]}: volatility traders push the best width out; {third}.",
+        "", "**Reading it**", "", reading(m),
     ]
     return "\n".join(lines)
+
+
+def break_even_width(c: dict, knows: str, share: float) -> float | None:
+    """Width where mean P&L crosses zero, by linear interpolation on the grid, or None."""
+    y = [c[f"{knows}|{share:g}|{w:g}"]["mean"] for w in WIDTHS]
+    for (w0, y0), (w1, y1) in zip(zip(WIDTHS, y), zip(WIDTHS[1:], y[1:])):
+        if y0 < 0 <= y1:
+            return w0 + (w1 - w0) * -y0 / (y1 - y0)
+    return None
+
+
+def reading(m: dict) -> str:
+    """Prose with every number and claim taken from the results. Stops if a claim no longer holds."""
+    c, e = m["cells"], m["expectations"]
+    base, spot, vol = c["none|0|0.5"], c["spot|0.2|0.5"], c["vol|0.2|0.5"]
+    be = break_even_width(c, "vol", 0.4)
+    checks = {
+        "expectations 1 and 2 hold and 3 fails": e["1"]["holds"] and e["2"]["holds"] and not e["3"]["holds"],
+        "the widest quote is best in every row": set(m["best_width"].values()) == {max(WIDTHS)},
+        "only 40% volatility traders at the tightest width lose money":
+            [k for k, r in c.items() if r["mean"] < 0] == ["vol|0.4|0.1"],
+        "a break-even width exists for 40% volatility traders": be is not None,
+    }
+    failed = [k for k, ok in checks.items() if not ok]
+    if failed:
+        raise SystemExit("results no longer match reading(); rewrite it. Failed: " + "; ".join(failed))
+    return "\n".join([
+        f"- **A bad raw markout is not proof of a loss.** Trades with people who know the price look terrible "
+        f"30 minutes later ({cents(spot['raw_informed'])} cents a share at 0.5 vols), but the delta hedge earns it "
+        f"back. A 20% share of them takes the mean day from {money(base['mean'])} to {money(spot['mean'])}. Two "
+        f"features help the desk here: it hedges in the same minute, and at the current price plus half a cent. A "
+        f"slower hedge, or one that moves the price, would leave it with part of that loss.",
+        f"- **Volatility is what the desk cannot hedge.** Traders who know it do less damage per share on the raw "
+        f"number, yet cost more: the same 20% share takes the mean day to {money(vol['mean'])}. There is no vega "
+        f"hedge in this simulator.",
+        f"- **The third expectation failed because nobody competes with the desk.** The widest quote on the grid is "
+        f"the best one in every row, with or without informed traders, so the study cannot say what the best width "
+        f"is. Customers here give up some trades when quotes widen but can never go to a tighter one. What the "
+        f"table does give is a floor: with 40% volatility traders the desk loses money below about {be:.2f} vols, "
+        f"which is as tight as competition could push it. A rival quote is the missing piece.",
+    ])
 
 
 def fill(text: str, body: str) -> str:
