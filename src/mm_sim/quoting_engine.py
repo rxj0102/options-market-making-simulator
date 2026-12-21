@@ -62,6 +62,10 @@ class QuotingConfig:
     toxicity_widen_coeff: float = 0.50
     """Half-spread widening per unit of toxicity score (expected in [0, 1])."""
 
+    width_vols: float | None = None
+    """If set, the half-spread is this many volatility points times vega, floored at
+    ``min_half_spread``, and the widening terms above are not used. Inventory skew still applies."""
+
 
 @dataclass(frozen=True)
 class Quote:
@@ -141,6 +145,9 @@ class QuotingEngine:
         toxicity_widen = cfg.toxicity_widen_coeff * max(0.0, min(1.0, toxicity_score))
 
         half_spread = cfg.min_half_spread + inventory_widen + gamma_widen + vol_mismatch_widen + toxicity_widen
+        if cfg.width_vols is not None:
+            half_spread = max(cfg.min_half_spread, cfg.width_vols * greeks.vega)
+            inventory_widen = gamma_widen = vol_mismatch_widen = toxicity_widen = 0.0
         half_spread = min(half_spread, cfg.max_half_spread)
 
         mid = theo + skew

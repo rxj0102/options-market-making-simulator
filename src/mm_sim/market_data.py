@@ -58,6 +58,40 @@ def simulate_gbm_path(
     return np.exp(log_prices)
 
 
+def simulate_implied_vol_path(
+    price_path: np.ndarray,
+    realized_vol: np.ndarray,
+    base_vol: float,
+    vol_of_vol: float,
+    spot_vol_corr: float,
+    dt: float,
+    seed: int | None = None,
+) -> np.ndarray:
+    """Implied volatility as a log random walk correlated with the underlying's returns.
+
+    Args:
+        price_path: Underlying prices, length ``n_steps + 1``.
+        realized_vol: Volatility used for each step of ``price_path``, length ``n_steps``.
+        base_vol: Implied volatility at the open.
+        vol_of_vol: Annualized volatility of log implied volatility. Zero keeps it constant.
+        spot_vol_corr: Correlation between the underlying's shock and the volatility shock.
+        dt: Length of one step, in years.
+        seed: Seed of the independent part, kept apart from the price and order flow streams.
+
+    Returns:
+        Implied volatility at each step, length ``n_steps + 1``.
+    """
+    n = len(price_path) - 1
+    if vol_of_vol == 0.0:
+        return np.full(n + 1, base_vol)
+    returns = np.diff(np.log(price_path))
+    z_spot = (returns + 0.5 * realized_vol**2 * dt) / (realized_vol * np.sqrt(dt))
+    z_own = np.random.default_rng(None if seed is None else [seed, 2]).standard_normal(n)
+    z = spot_vol_corr * z_spot + np.sqrt(1.0 - spot_vol_corr**2) * z_own
+    steps = -0.5 * vol_of_vol**2 * dt + vol_of_vol * np.sqrt(dt) * z
+    return base_vol * np.exp(np.concatenate([[0.0], np.cumsum(steps)]))
+
+
 def build_vol_regime(
     n_steps: int,
     base_vol: float,

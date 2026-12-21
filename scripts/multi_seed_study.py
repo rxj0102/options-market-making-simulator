@@ -6,7 +6,7 @@ each switch one thing off. The same seed gives the same underlying path, so each
 compared with the default day by day (a paired test).
 
     python scripts/multi_seed_study.py              # 200 seeds; reuses results/multi_seed_sessions.csv
-    python scripts/multi_seed_study.py --fresh      # rerun every session, about 25 minutes on 2 cores
+    python scripts/multi_seed_study.py --fresh      # rerun every session, a few minutes on 2 cores
     python scripts/multi_seed_study.py --check      # README block matches results/multi_seed.json
 
 Fixed before the first run: 200 seeds, these six configurations, and the statistics reported.

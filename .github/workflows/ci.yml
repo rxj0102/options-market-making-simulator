@@ -23,4 +23,6 @@ jobs:
           if [ -f pyproject.toml ] || [ -f setup.py ]; then pip install -e .; fi
       - run: python -m pytest -q
       - name: README block matches the multi-seed results
-        run: python scripts/multi_seed_study.py --check
+        run: |
+          python scripts/multi_seed_study.py --check
+          python scripts/informed_flow_study.py --check
