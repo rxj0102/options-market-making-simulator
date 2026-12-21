@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+import numpy as np
 import pandas as pd
 
 from mm_sim.hedging import DeltaHedger, HedgeConfig
@@ -32,16 +33,20 @@ from mm_sim.market_data import (
     minutes_to_years,
     rolling_realized_vol,
     simulate_gbm_path,
+    simulate_implied_vol_path,
 )
 from mm_sim.order_flow import (
+    CustomerOrder,
+    InformedTraderConfig,
     MarkoutConfig,
     OrderFlowConfig,
     OrderFlowGenerator,
     Side,
     ToxicityTracker,
+    informed_side,
 )
 from mm_sim.pnl_attribution import PnLAttributor
-from mm_sim.pricing import Greeks, price_and_greeks
+from mm_sim.pricing import Greeks, black_scholes_price, price_and_greeks
 from mm_sim.quoting_engine import QuotingConfig, QuotingEngine
 from mm_sim.risk_limits import RiskLimitMonitor, RiskLimitsConfig
 
@@ -67,6 +72,12 @@ class SimulationConfig:
     vol_spike_end_frac: float = 0.55
     vol_spike_multiplier: float = 1.8
 
+    implied_vol_of_vol: float = 0.0
+    """Annualized volatility of log implied volatility. Zero (default) marks the book at ``base_vol`` all day."""
+
+    spot_vol_corr: float = -0.7
+    """Correlation of implied volatility with the underlying. Unused when ``implied_vol_of_vol`` is zero."""
+
     seed: int | None = 7
 
     quoting: QuotingConfig = field(default_factory=QuotingConfig)
@@ -74,6 +85,7 @@ class SimulationConfig:
     hedging: HedgeConfig = field(default_factory=HedgeConfig)
     risk_limits: RiskLimitsConfig = field(default_factory=RiskLimitsConfig)
     markout: MarkoutConfig = field(default_factory=MarkoutConfig)
+    informed_traders: InformedTraderConfig = field(default_factory=InformedTraderConfig)
 
 
 @dataclass
@@ -122,6 +134,11 @@ class MarketMakingSimulation:
             cfg.session_minutes, cfg.base_vol, cfg.vol_spike_start_frac, cfg.vol_spike_end_frac, cfg.vol_spike_multiplier
         )
         price_path = simulate_gbm_path(cfg.s0, cfg.mu, vol_regime, cfg.session_minutes, dt, seed=cfg.seed)
+        implied_vol_path = simulate_implied_vol_path(
+            price_path, vol_regime, cfg.base_vol, cfg.implied_vol_of_vol, cfg.spot_vol_corr, dt, seed=cfg.seed
+        )
+        informed = cfg.informed_traders
+        informed_rng = np.random.default_rng(None if cfg.seed is None else [cfg.seed, 1])
         realized_vol_path = rolling_realized_vol(price_path, cfg.realized_vol_window, dt)
 
         chain = build_option_chain(price_path[0], cfg.n_strikes, cfg.strike_spacing)
@@ -151,7 +168,7 @@ class MarketMakingSimulation:
             spot = float(price_path[step])
             T = max(initial_T_years - minutes_to_years(step), min_T_years)
             realized_vol = float(realized_vol_path[step])
-            implied_vol = cfg.base_vol
+            implied_vol = float(implied_vol_path[step])
 
             theo_by_contract: dict[OptionContract, float] = {}
             greeks_by_contract: dict[OptionContract, Greeks] = {}
@@ -208,6 +225,22 @@ class MarketMakingSimulation:
 
                 for order in orders:
                     contract = order.contract
+                    quote = quotes[contract]
+                    is_informed = informed.share > 0.0 and informed_rng.random() < informed.share
+                    if is_informed:
+                        ahead = min(step + informed.horizon_steps, cfg.session_minutes)
+                        value = black_scholes_price(
+                            float(price_path[ahead]) if informed.knows == "spot" else spot,
+                            contract.strike,
+                            T,
+                            cfg.risk_free_rate,
+                            float(implied_vol_path[ahead]) if informed.knows == "vol" else implied_vol,
+                            contract.option_type,
+                        )
+                        side = informed_side(value, quote)
+                        if side is None:
+                            continue
+                        order = CustomerOrder(contract=contract, side=side, size=order.size)
                     mm_position_delta = -order.size if order.side == Side.BUY else order.size
                     prospective = positions[contract] + mm_position_delta
                     increases_risk = abs(prospective) > abs(positions[contract])
@@ -215,8 +248,7 @@ class MarketMakingSimulation:
                     if increases_risk and (contract in locked_contracts or portfolio_lockout):
                         continue
 
-                    quote = quotes[contract]
-                    if not flow.decide_fill(quote):
+                    if not is_informed and not flow.decide_fill(quote):
                         continue
 
                     trade_price = quote.ask if order.side == Side.BUY else quote.bid
@@ -235,6 +267,7 @@ class MarketMakingSimulation:
                             "size": order.size,
                             "trade_price": trade_price,
                             "theo": theo_by_contract[contract],
+                            "informed": is_informed,
                         }
                     )
 

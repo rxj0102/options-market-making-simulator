@@ -158,6 +158,41 @@ class OrderFlowGenerator:
 
 
 @dataclass(frozen=True)
+class InformedTraderConfig:
+    """Traders who know where one input to the option price will be, and act only on an edge.
+
+    ``OrderFlowConfig.informed_probability`` only tilts the side of an order, and the order then
+    trades with the same probability as any other. These traders are the harder case: each compares
+    what the option will be worth with the quote, trades when the quote is beaten, and otherwise
+    does nothing. The market maker never sees which orders are theirs.
+    """
+
+    share: float = 0.0
+    """Probability that an arriving order comes from an informed trader."""
+
+    knows: str = "spot"
+    """``"spot"``: the underlying price ``horizon_steps`` ahead, implied volatility unchanged.
+    ``"vol"``: implied volatility ``horizon_steps`` ahead, underlying unchanged."""
+
+    horizon_steps: int = 30
+
+    def __post_init__(self) -> None:
+        if self.knows not in ("spot", "vol"):
+            raise ValueError("knows must be 'spot' or 'vol'")
+        if not 0.0 <= self.share <= 1.0:
+            raise ValueError("share must be in [0, 1]")
+
+
+def informed_side(future_value: float, quote: Quote) -> Side | None:
+    """Side an informed trader takes against ``quote``, or None if neither side pays."""
+    if future_value > quote.ask:
+        return Side.BUY
+    if future_value < quote.bid:
+        return Side.SELL
+    return None
+
+
+@dataclass(frozen=True)
 class MarkoutConfig:
     """Parameters for inferring order flow toxicity from post-fill markouts."""
 

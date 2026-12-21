@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 import numpy as np
-from scipy.stats import norm
+from scipy.special import ndtr
 
 
 class OptionType(str, Enum):
@@ -77,8 +77,8 @@ def black_scholes_price(
     discount = np.exp(-rate * time_to_expiry)
 
     if option_type == OptionType.CALL:
-        return spot * norm.cdf(d1) - strike * discount * norm.cdf(d2)
-    return strike * discount * norm.cdf(-d2) - spot * norm.cdf(-d1)
+        return spot * ndtr(d1) - strike * discount * ndtr(d2)
+    return strike * discount * ndtr(-d2) - spot * ndtr(-d1)
 
 
 def black_scholes_greeks(
@@ -107,19 +107,19 @@ def black_scholes_greeks(
     d1, d2 = _d1_d2(spot, strike, time_to_expiry, rate, vol)
     sqrt_t = np.sqrt(time_to_expiry)
     discount = np.exp(-rate * time_to_expiry)
-    pdf_d1 = norm.pdf(d1)
+    pdf_d1 = np.exp(-(d1**2) / 2.0) / np.sqrt(2.0 * np.pi)
 
     gamma = pdf_d1 / (spot * vol * sqrt_t)
     vega = spot * pdf_d1 * sqrt_t / 100.0  # per 1 vol point (0.01)
 
     if option_type == OptionType.CALL:
-        delta = norm.cdf(d1)
-        theta_annual = -(spot * pdf_d1 * vol) / (2 * sqrt_t) - rate * strike * discount * norm.cdf(d2)
-        rho = strike * time_to_expiry * discount * norm.cdf(d2) / 100.0
+        delta = ndtr(d1)
+        theta_annual = -(spot * pdf_d1 * vol) / (2 * sqrt_t) - rate * strike * discount * ndtr(d2)
+        rho = strike * time_to_expiry * discount * ndtr(d2) / 100.0
     else:
-        delta = norm.cdf(d1) - 1.0
-        theta_annual = -(spot * pdf_d1 * vol) / (2 * sqrt_t) + rate * strike * discount * norm.cdf(-d2)
-        rho = -strike * time_to_expiry * discount * norm.cdf(-d2) / 100.0
+        delta = ndtr(d1) - 1.0
+        theta_annual = -(spot * pdf_d1 * vol) / (2 * sqrt_t) + rate * strike * discount * ndtr(-d2)
+        rho = -strike * time_to_expiry * discount * ndtr(-d2) / 100.0
 
     theta_per_day = theta_annual / 365.0
 
